@@ -1,4 +1,4 @@
-export type AdSlotKey = 'sidebarBottom' | 'forumInfeed' | 'chatInfeed';
+export type AdSlotKey = 'sidebarBottom' | 'forumInfeed' | 'chatInfeed' | 'homeInfeed';
 
 export interface AdSlotConfig {
   slotId: string;
@@ -22,6 +22,10 @@ export const AD_SLOTS: Record<AdSlotKey, AdSlotConfig> = {
     slotId: '0000000000',
     format: 'fluid',
     layoutKey: '-00-00-00-00',
+  },
+  homeInfeed: {
+    slotId: '6173032736',
+    format: 'auto',
   },
 };
 

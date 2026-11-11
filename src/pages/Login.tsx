@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/src/context/AuthContext';
 import { SSO_TESSERACT_URL } from '@/src/services/appBIntegration';
 import { Rocket, Mail, ArrowRight, GraduationCap, X, CheckCircle2 } from 'lucide-react';
+import PublicFooter from '@/src/components/PublicFooter';
 
 export default function Login() {
   const { signInWithMagicLink, signInWithGoogle, user } = useAuth();
@@ -93,8 +94,9 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4"
+    <div className="min-h-screen flex flex-col bg-background"
       style={{ backgroundImage: 'radial-gradient(at 10% 10%, rgba(138,43,226,0.15) 0px, transparent 40%), radial-gradient(at 90% 90%, rgba(0,229,255,0.1) 0px, transparent 40%)' }}>
+      <div className="flex-1 flex items-center justify-center p-4">
       <div className="w-full max-w-md p-8">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-primary to-accent-cyan shadow-lg shadow-primary/30 mb-4">
@@ -236,6 +238,8 @@ export default function Login() {
           </>
         )}
       </div>
+      </div>
+      <PublicFooter />
     </div>
   );
 }

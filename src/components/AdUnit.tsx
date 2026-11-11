@@ -1,5 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { ADSENSE_PUBLISHER_ID, AD_SLOTS, adsenseEnabled, type AdSlotKey } from '@/src/config/adsense';
+import { loadAdsenseScript } from '@/src/services/adsenseLoader';
 
 declare global {
   interface Window {
@@ -12,13 +14,36 @@ interface AdUnitProps {
   className?: string;
 }
 
+/**
+ * Rotas onde anuncios sao permitidos: apenas telas com conteudo editorial
+ * gerado pela comunidade. Login, cadastro, splash, onboarding, admin, perfil
+ * e telas de formulario ficam de fora.
+ */
+const ALLOWED_PREFIXES = ['/feed', '/thread/', '/labs', '/materiais'];
+
+function adsAllowedOnPath(pathname: string): boolean {
+  return ALLOWED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix));
+}
+
 export default function AdUnit({ slot, className }: AdUnitProps) {
   const insRef = useRef<HTMLModElement>(null);
+  const location = useLocation();
   const conf = AD_SLOTS[slot];
   const ready = adsenseEnabled() && !!conf && !conf.slotId.includes('0000000000');
+  const allowed = ready && adsAllowedOnPath(location.pathname);
+  const [scriptReady, setScriptReady] = useState(false);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!allowed) return;
+    let cancelled = false;
+    loadAdsenseScript()
+      .then(() => { if (!cancelled) setScriptReady(true); })
+      .catch((err) => console.warn('[AdSense] falha ao carregar script:', err));
+    return () => { cancelled = true; };
+  }, [allowed]);
+
+  useEffect(() => {
+    if (!allowed || !scriptReady) return;
     const el = insRef.current;
     if (!el || el.dataset.adsensePushed === 'true') return;
     el.dataset.adsensePushed = 'true';
@@ -29,9 +54,9 @@ export default function AdUnit({ slot, className }: AdUnitProps) {
       console.warn('[AdSense] falha ao registrar slot', slot, err);
       delete el.dataset.adsensePushed;
     }
-  }, [ready, slot]);
+  }, [allowed, scriptReady, slot]);
 
-  if (!ready) return null;
+  if (!allowed) return null;
 
   return (
     <ins

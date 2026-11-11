@@ -24,6 +24,8 @@ import CoursesPage from '@/src/pages/CoursesPage';
 import CourseDetailPage from '@/src/pages/CourseDetailPage';
 import OnboardingModal from '@/src/components/OnboardingModal';
 import DownloadsPreviewPage from '@/src/pages/DownloadsPreviewPage';
+import PrivacyPage from '@/src/pages/PrivacyPage';
+import TermsPage from '@/src/pages/TermsPage';
 import InstallPrompt from '@/src/components/InstallPrompt';
 
 if ('serviceWorker' in navigator) {
@@ -160,6 +162,8 @@ function AppRoutes() {
         <Route path="/materiais" element={<DownloadsPreviewPage />} />
         <Route path="/materiais-gratis" element={<DownloadsPreviewPage />} />
         <Route path="/downloads-preview" element={<DownloadsPreviewPage />} />
+        <Route path="/privacidade" element={<PrivacyPage />} />
+        <Route path="/termos" element={<TermsPage />} />
         <Route element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
           <Route path="/labs" element={<ChatPage />} />
           <Route path="/labs/:channelId" element={<ChatPage />} />
@@ -180,13 +184,13 @@ function AppRoutes() {
           <Route path="/admin/downloads" element={<AdminDownloads />} />
         </Route>
         <Route path="*" element={
-          // If the user is set, just go to /labs. If loading (initial
-          // mount), show a brief splash so we don't flash /login while
-          // getSession() is still resolving. If user is null AFTER
-          // loading finished, go to /login.
+          // Se o usuário está logado, vai pra /labs. Se está carregando,
+          // mostra splash curto. Se é visitante, cai em /materiais — página
+          // pública com conteúdo — em vez da tela de login (tela sem
+          // conteúdo editorial, que o AdSense não permite monetizar).
           loading
             ? <AuthSplash phase={phase} phaseMessage={phaseMessage} />
-            : user ? <Navigate to="/labs" replace /> : <Navigate to="/login" replace />
+            : user ? <Navigate to="/labs" replace /> : <Navigate to="/materiais" replace />
         } />
       </Routes>
     </>

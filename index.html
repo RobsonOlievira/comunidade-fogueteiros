@@ -31,9 +31,9 @@
          o score do antifraude. Carregado antes do React. -->
     <script src="https://sdk.mercadopago.com/js/v2"></script>
 
-    <!-- Google AdSense -->
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1360900082330864"
-         crossorigin="anonymous"></script>
+    <!-- Google AdSense: script carregado sob demanda pelo componente AdUnit.
+         Nao carregar globalmente — evita anuncios em telas sem conteudo
+         (login, splash, onboarding, admin), que viola a politica do AdSense. -->
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

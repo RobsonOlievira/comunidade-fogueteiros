@@ -5,6 +5,8 @@ import { useAuth } from '@/src/context/AuthContext';
 import { Analytics } from '@/src/services/analytics';
 import { Download, ExternalLink, Play, FileDown, Rocket, Lock, Unlock, X, Mail, CheckCircle2, GraduationCap, User as UserIcon } from 'lucide-react';
 import type { Download as DownloadType } from '@/types';
+import PublicFooter from '@/src/components/PublicFooter';
+import AdUnit from '@/src/components/AdUnit';
 
 function getYouTubeId(url: string): string | null {
   if (!url) return null;
@@ -293,6 +295,12 @@ export default function DownloadsPreviewPage() {
           })}
         </div>
 
+        {items.length > 0 && (
+          <div className="my-8">
+            <AdUnit slot="homeInfeed" className="mx-auto w-full max-w-3xl" />
+          </div>
+        )}
+
         <div className="mt-10 p-6 rounded-2xl border border-glass-border bg-gradient-to-br from-primary/10 to-accent-cyan/10 text-center">
           <Rocket className="w-10 h-10 text-accent-cyan mx-auto mb-3" />
           <h3 className="font-display text-xl font-bold text-white mb-2">Pronto pra decolar? 🚀</h3>
@@ -308,6 +316,8 @@ export default function DownloadsPreviewPage() {
           </Link>
         </div>
       </div>
+
+      <PublicFooter />
 
       {paywallFor && paywallCopy && (
         <div

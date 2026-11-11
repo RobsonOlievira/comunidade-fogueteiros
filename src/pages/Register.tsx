@@ -5,6 +5,7 @@ import { TOPIC_TAGS } from '@/src/constants/tags';
 import {
   Rocket, Mail, User as UserIcon, AlertCircle, Phone, Loader2, Check, Hash, ArrowRight
 } from 'lucide-react';
+import PublicFooter from '@/src/components/PublicFooter';
 
 export default function Register() {
   const { signInWithMagicLink, signInWithGoogle, user } = useAuth();
@@ -157,7 +158,7 @@ export default function Register() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4 relative overflow-hidden"
+    <div className="min-h-screen flex flex-col bg-background relative overflow-hidden"
       style={{ backgroundImage: 'radial-gradient(at 10% 10%, rgba(138,43,226,0.15) 0px, transparent 40%), radial-gradient(at 90% 90%, rgba(0,229,255,0.1) 0px, transparent 40%)' }}>
 
       <div className="absolute top-0 left-0 w-full h-full overflow-hidden pointer-events-none">
@@ -165,6 +166,7 @@ export default function Register() {
         <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-accent-lilac/10 rounded-full blur-[150px]" />
       </div>
 
+      <div className="flex-1 flex items-center justify-center p-4 relative">
       <div className="relative z-10 w-full max-w-2xl bg-glass backdrop-blur-xl rounded-3xl shadow-2xl border border-glass-border overflow-hidden">
         <div className="h-1 w-full bg-gradient-to-r from-transparent via-primary to-transparent" />
 
@@ -335,6 +337,8 @@ export default function Register() {
           </p>
         </div>
       </div>
+      </div>
+      <PublicFooter className="relative z-10" />
     </div>
   );
 }
