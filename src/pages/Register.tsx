@@ -93,15 +93,17 @@ export default function Register() {
 
     setSending(true);
 
+    const normalizedEmail = formData.email.trim().toLowerCase();
     localStorage.setItem('cf_pending_cadastro', JSON.stringify({
       name: formData.name.trim(),
-      email: formData.email.trim(),
+      email: normalizedEmail,
       username: formData.username.trim(),
       phone: formData.phone.replace(/\D/g, ''),
       interests,
+      createdAt: Date.now(),
     }));
 
-    const err = await signInWithMagicLink(formData.email, origem);
+    const err = await signInWithMagicLink(normalizedEmail, origem);
     setSending(false);
 
     if (err) {

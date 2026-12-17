@@ -32,6 +32,7 @@ export default function DownloadsPage() {
 
   const handleDeliverable = (item: DownloadType) => {
     if (!item.deliverable_url) return;
+    DatabaseService.registrarCliqueDownload(item.id, item.titulo, 'app');
     if (item.deliverable_type === 'link') {
       window.open(item.deliverable_url, '_blank', 'noopener');
     } else {

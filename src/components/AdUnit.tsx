@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { ADSENSE_PUBLISHER_ID, AD_SLOTS, adsenseEnabled, type AdSlotKey } from '@/src/config/adsense';
+import { ADSENSE_PUBLISHER_ID, AD_SLOTS, adsenseEnabled, adsAllowedOnPath, type AdSlotKey } from '@/src/config/adsense';
 import { loadAdsenseScript } from '@/src/services/adsenseLoader';
 
 declare global {
@@ -15,15 +15,9 @@ interface AdUnitProps {
 }
 
 /**
- * Rotas onde anuncios sao permitidos: apenas telas com conteudo editorial
- * gerado pela comunidade. Login, cadastro, splash, onboarding, admin, perfil
- * e telas de formulario ficam de fora.
+ * O gate de rota fica em config/adsense.ts (adsAllowedOnPath) para que
+ * AppRoutes tambem possa limpar o AdSense ao sair de uma pagina de conteudo.
  */
-const ALLOWED_PREFIXES = ['/feed', '/thread/', '/labs', '/materiais'];
-
-function adsAllowedOnPath(pathname: string): boolean {
-  return ALLOWED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix));
-}
 
 export default function AdUnit({ slot, className }: AdUnitProps) {
   const insRef = useRef<HTMLModElement>(null);

@@ -60,6 +60,7 @@ export default function DownloadsPreviewPage() {
 
   const openDeliverable = (item: DownloadType) => {
     if (!item.deliverable_url) return;
+    DatabaseService.registrarCliqueDownload(item.id, item.titulo, 'preview');
     Analytics.downloadComplete(item.id, item.titulo, item.deliverable_type);
     if (item.deliverable_type === 'link') {
       window.open(item.deliverable_url, '_blank', 'noopener,noreferrer');
@@ -295,7 +296,10 @@ export default function DownloadsPreviewPage() {
           })}
         </div>
 
-        {items.length > 0 && (
+        {/* Anuncio so entra quando a pagina tem conteudo editorial real:
+            pelo menos 3 materiais com titulo/descricao. Pagina vazia ou
+            quase vazia fica sem anuncio (politica do AdSense). */}
+        {items.length >= 3 && !paywallFor && (
           <div className="my-8">
             <AdUnit slot="homeInfeed" className="mx-auto w-full max-w-3xl" />
           </div>

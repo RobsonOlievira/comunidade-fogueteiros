@@ -32,3 +32,16 @@ export const AD_SLOTS: Record<AdSlotKey, AdSlotConfig> = {
 export function adsenseEnabled(): boolean {
   return !ADSENSE_PUBLISHER_ID.includes('0000000000');
 }
+
+/**
+ * Rotas que podem exibir anuncio: apenas paginas publicas com conteudo
+ * editorial. Login, cadastro, splash, onboarding, admin, perfil, chat/feed
+ * do app e telas de formulario/paywall ficam de fora.
+ */
+export const AD_CONTENT_ROUTES = ['/materiais', '/materiais-gratis', '/downloads-preview'];
+
+export function adsAllowedOnPath(pathname: string): boolean {
+  return AD_CONTENT_ROUTES.some(
+    (route) => pathname === route || pathname.startsWith(`${route}/`),
+  );
+}

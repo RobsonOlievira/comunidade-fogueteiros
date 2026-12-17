@@ -24,9 +24,13 @@ import CoursesPage from '@/src/pages/CoursesPage';
 import CourseDetailPage from '@/src/pages/CourseDetailPage';
 import OnboardingModal from '@/src/components/OnboardingModal';
 import DownloadsPreviewPage from '@/src/pages/DownloadsPreviewPage';
+import DownloadsPublicosPage from '@/src/pages/DownloadsPublicosPage';
+import MaterialPublicPage from '@/src/pages/MaterialPublicPage';
 import PrivacyPage from '@/src/pages/PrivacyPage';
 import TermsPage from '@/src/pages/TermsPage';
 import InstallPrompt from '@/src/components/InstallPrompt';
+import { adsAllowedOnPath } from '@/src/config/adsense';
+import { isAdsenseActive } from '@/src/services/adsenseLoader';
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -59,6 +63,38 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+// Lê o destino pós-autenticação guardado por ProtectedRoute / cadastro inline,
+// aceitando apenas caminhos internos do HashRouter (evita open redirect).
+function peekSafeAuthRedirect(): string | null {
+  // Somente sessionStorage: é por aba, sobrevive ao redirect OAuth da mesma
+  // aba e não vaza destino para logins posteriores em outras abas.
+  let raw: string | null = null;
+  try { raw = sessionStorage.getItem('cf_auth_redirect'); } catch {}
+  if (!raw) return null;
+  let target = raw.trim();
+  if (target.startsWith('#')) target = target.slice(1);
+  if (!target.startsWith('/') || target.startsWith('//') || target.startsWith('/\\')) return null;
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target)) return null;
+  return target;
+}
+
+function clearAuthRedirect() {
+  try { sessionStorage.removeItem('cf_auth_redirect'); } catch {}
+  try { localStorage.removeItem('cf_auth_redirect'); } catch {}
+}
+
+/**
+ * Resolve o retorno após OAuth (Google volta sempre para a raiz) e após
+ * magic link aberto numa rota pública: se houver destino interno salvo,
+ * volta para ele; senão mantém o comportamento antigo de ir para /labs.
+ */
+function PostAuthRedirect() {
+  const [target] = React.useState<string | null>(() => peekSafeAuthRedirect());
+  React.useEffect(() => { clearAuthRedirect(); }, []);
+  const finalPath = target && target !== '/' ? target : '/labs';
+  return <Navigate to={finalPath} replace />;
+}
+
 function AppRoutes() {
   const { user, loading, phase, phaseMessage } = useAuth();
   const location = useLocation();
@@ -81,6 +117,25 @@ function AppRoutes() {
     if (import.meta.env.DEV) console.log(`[AppRoutes] render #${renderCount} path=${location.pathname} loading=${loading} user=${!!user}`);
     Analytics.pageView(location.pathname, document.title);
   }, [location.pathname, loading, user]);
+
+  // AdSense: ao sair de uma pagina com anuncio para login/cadastro/qualquer
+  // tela sem conteudo, recarrega a pagina. Sem recarregar, o script do
+  // AdSense (e o Auto ads da conta) continua ativo no SPA e pode injetar
+  // anuncio na tela de login — exatamente a violacao "anuncios em telas sem
+  // conteudo do editor". Carga limpa de /login nao carrega o script.
+  const prevPathRef = React.useRef(location.pathname);
+  React.useEffect(() => {
+    const prev = prevPathRef.current;
+    prevPathRef.current = location.pathname;
+    if (
+      prev !== location.pathname &&
+      isAdsenseActive() &&
+      adsAllowedOnPath(prev) &&
+      !adsAllowedOnPath(location.pathname)
+    ) {
+      window.location.reload();
+    }
+  }, [location.pathname]);
 
   if (import.meta.env.DEV && renderCount > 30) {
     return (
@@ -157,11 +212,13 @@ function AppRoutes() {
         </div>
       )}
       <Routes>
-        <Route path="/login" element={user ? <Navigate to="/labs" replace /> : <Login />} />
-        <Route path="/registrar" element={user ? <Navigate to="/labs" replace /> : <Register />} />
+        <Route path="/login" element={user ? <PostAuthRedirect /> : <Login />} />
+        <Route path="/registrar" element={user ? <PostAuthRedirect /> : <Register />} />
+        <Route path="/materiais/:slug" element={<MaterialPublicPage />} />
         <Route path="/materiais" element={<DownloadsPreviewPage />} />
         <Route path="/materiais-gratis" element={<DownloadsPreviewPage />} />
         <Route path="/downloads-preview" element={<DownloadsPreviewPage />} />
+        <Route path="/downloads-publicos" element={<DownloadsPublicosPage />} />
         <Route path="/privacidade" element={<PrivacyPage />} />
         <Route path="/termos" element={<TermsPage />} />
         <Route element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
@@ -184,13 +241,13 @@ function AppRoutes() {
           <Route path="/admin/downloads" element={<AdminDownloads />} />
         </Route>
         <Route path="*" element={
-          // Se o usuário está logado, vai pra /labs. Se está carregando,
-          // mostra splash curto. Se é visitante, cai em /materiais — página
-          // pública com conteúdo — em vez da tela de login (tela sem
-          // conteúdo editorial, que o AdSense não permite monetizar).
+          // Se o usuário está logado, resolve o retorno pós-auth (Google/login)
+          // ou vai pra /labs. Se está carregando, mostra splash curto. Se é
+          // visitante, cai em /materiais — página pública com conteúdo — em vez
+          // da tela de login (tela sem conteúdo editorial, que o AdSense não permite monetizar).
           loading
             ? <AuthSplash phase={phase} phaseMessage={phaseMessage} />
-            : user ? <Navigate to="/labs" replace /> : <Navigate to="/materiais" replace />
+            : user ? <PostAuthRedirect /> : <Navigate to="/materiais" replace />
         } />
       </Routes>
     </>

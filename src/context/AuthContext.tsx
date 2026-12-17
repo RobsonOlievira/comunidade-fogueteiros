@@ -115,7 +115,29 @@ const ensurePerfil = async (sessionUser: any, origem: string = 'organico'): Prom
 
     const pendingRaw = localStorage.getItem('cf_pending_cadastro');
     const pending = pendingRaw ? (() => { try { return JSON.parse(pendingRaw); } catch { return null; } })() : null;
-    const isPendingForThisUser = sessionStorage.getItem('cf_pending_cadastro_marker') === '1' && pending?.email === email;
+    const emailNorm = (email || '').trim().toLowerCase();
+    const pendingEmail = typeof pending?.email === 'string' ? pending.email.trim().toLowerCase() : '';
+    const createdAtRaw = pending?.createdAt;
+    const pendingCreatedAt = typeof createdAtRaw === 'number'
+      ? createdAtRaw
+      : (typeof createdAtRaw === 'string' ? Date.parse(createdAtRaw) : NaN);
+    const nowMs = Date.now();
+    const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
+    // Válido somente com createdAt presente, numérico/parseável, não futuro
+    // (tolerância de 5 min) e com idade <= 24h. Pending antigo de /registrar
+    // ou com data inválida é descartado.
+    const pendingFresh = Number.isFinite(pendingCreatedAt)
+      && pendingCreatedAt <= nowMs + 5 * 60 * 1000
+      && nowMs - pendingCreatedAt <= PENDING_TTL_MS;
+    const pendingInvalid = !!pendingRaw && (!pending || !pendingFresh);
+    if (pendingInvalid) {
+      try { localStorage.removeItem('cf_pending_cadastro'); } catch {}
+      try { sessionStorage.removeItem('cf_pending_cadastro_marker'); } catch {}
+    }
+    // Aplica o cadastro pendente somente quando o e-mail confere (inclusive
+    // quando o link mágico é aberto em outra aba, onde não há marker de sessão).
+    const effectivePending = pending && pendingFresh && pendingEmail === emailNorm ? pending : null;
+    const isPendingForThisUser = !!effectivePending;
 
     const { data: existing, error: selectError } = await supabase
       .from('perfis')
@@ -129,7 +151,7 @@ const ensurePerfil = async (sessionUser: any, origem: string = 'organico'): Prom
     }
 
     if (!existing) {
-      let baseApelido = (pending?.username || metaApelido || email?.split('@')[0] || metaName.split(' ')[0] || 'membro')
+      let baseApelido = (effectivePending?.username || metaApelido || email?.split('@')[0] || metaName.split(' ')[0] || 'membro')
         .toString()
         .toLowerCase()
         .replace(/[^a-z0-9_]/g, '')
@@ -149,9 +171,9 @@ const ensurePerfil = async (sessionUser: any, origem: string = 'organico'): Prom
         apelido = `${baseApelido}${suffix}`;
       }
 
-      const fullName = pending?.name || metaName;
-      const telefone = pending?.phone || '';
-      const techStack = pending?.interests || [];
+      const fullName = effectivePending?.name || metaName;
+      const telefone = effectivePending?.phone || '';
+      const techStack = effectivePending?.interests || [];
 
       const { error: insertError } = await supabase.from('perfis').insert({
         id,
@@ -172,32 +194,66 @@ const ensurePerfil = async (sessionUser: any, origem: string = 'organico'): Prom
         atualizado_em: new Date().toISOString(),
       });
 
-      if (insertError && !insertError.message?.includes('duplicate')) {
+      if (insertError) {
+        const isDuplicate = insertError.code === '23505'
+          || /duplicate|already exists|já existe/i.test(insertError.message || '');
+        if (isDuplicate) {
+          // Pode ter sido criado em concorrência (ex.: outro listener/aba).
+          const { data: refreshed } = await supabase
+            .from('perfis')
+            .select('id, apelido, telefone')
+            .eq('id', id)
+            .maybeSingle();
+          if (refreshed) {
+            if (isPendingForThisUser) {
+              try { localStorage.removeItem('cf_pending_cadastro'); } catch {}
+              try { sessionStorage.removeItem('cf_pending_cadastro_marker'); } catch {}
+            }
+            const refreshedApelido = refreshed.apelido || apelido;
+            return {
+              needsOnboarding: !refreshedApelido?.trim() || !refreshed.telefone?.trim(),
+              apelido: refreshedApelido || undefined,
+            };
+          }
+        }
+        // Mantém o pending para recuperação (OnboardingModal/upsert em completeOnboarding).
         console.error('[Auth] Erro ao criar perfil:', insertError.message);
+        return { needsOnboarding: true };
       }
 
-      if (pending && isPendingForThisUser) {
-        localStorage.removeItem('cf_pending_cadastro');
-        sessionStorage.removeItem('cf_pending_cadastro_marker');
+      if (isPendingForThisUser) {
+        try { localStorage.removeItem('cf_pending_cadastro'); } catch {}
+        try { sessionStorage.removeItem('cf_pending_cadastro_marker'); } catch {}
       }
 
       return { needsOnboarding: !telefone, apelido };
     }
 
-    if (pending && isPendingForThisUser) {
+    if (isPendingForThisUser && effectivePending) {
       const updates: any = { atualizado_em: new Date().toISOString() };
-      if (!existing.apelido && pending.username) updates.apelido = pending.username;
-      if (!existing.telefone && pending.phone) updates.telefone = pending.phone;
-      if ((!existing.tech_stack || existing.tech_stack.length === 0) && pending.interests?.length) {
-        updates.tech_stack = pending.interests;
+      if (!existing.apelido && effectivePending.username) updates.apelido = effectivePending.username;
+      if (!existing.telefone && effectivePending.phone) updates.telefone = effectivePending.phone;
+      if ((!existing.tech_stack || existing.tech_stack.length === 0) && effectivePending.interests?.length) {
+        updates.tech_stack = effectivePending.interests;
       }
       if (Object.keys(updates).length > 1) {
-        // Fire-and-forget: se travar (lock, RLS, rede), NÃO bloqueia
-        // o reconhecimento do perfil existente. Erro só polui console.
-        supabase.from('perfis').update(updates).eq('id', id).then(
-          () => { try { localStorage.removeItem('cf_pending_cadastro'); } catch {} try { sessionStorage.removeItem('cf_pending_cadastro_marker'); } catch {} },
-          (e: any) => console.warn('[Auth] pending update falhou (não-bloqueante):', e?.message),
-        );
+        try {
+          const { error: pendingUpdateError } = await supabase
+            .from('perfis')
+            .update(updates)
+            .eq('id', id);
+          if (!pendingUpdateError) {
+            if (updates.apelido) existing.apelido = updates.apelido;
+            if (updates.telefone) existing.telefone = updates.telefone;
+            if (updates.tech_stack) existing.tech_stack = updates.tech_stack;
+            try { localStorage.removeItem('cf_pending_cadastro'); } catch {}
+            try { sessionStorage.removeItem('cf_pending_cadastro_marker'); } catch {}
+          } else {
+            console.warn('[Auth] pending update falhou:', pendingUpdateError.message);
+          }
+        } catch (e: any) {
+          console.warn('[Auth] pending update falhou:', e?.message);
+        }
       } else {
         try { localStorage.removeItem('cf_pending_cadastro'); } catch {}
         try { sessionStorage.removeItem('cf_pending_cadastro_marker'); } catch {}
@@ -400,10 +456,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // verifyOtp que grava a sessão no storage.
         await consumeAuthTokenHashFromUrl();
 
-        // Lê a sessão diretamente do localStorage — sem rede, sem refresh
-        // de token. O supabase.auth.getSession() tenta fazer refresh via rede
-        // (pode ser bloqueado por AdBlock e dar timeout de 5s).
-        const session = getSessionFromStorage();
+        // Lê normalmente a sessão persistida no localStorage (rápido).
+        let session = getSessionFromStorage();
+
+        // Callback PKCE (Google OAuth / link mágico): o auth-js troca o `code`
+        // de forma assíncrona via detectSessionInUrl. Sem aguardar aqui, o app
+        // libera a rota raiz como anônimo e cai em /materiais antes do SIGNED_IN,
+        // perdendo o destino salvo para o PostAuthRedirect.
+        const callbackUrl = `${window.location.search || ''}${window.location.hash || ''}`;
+        const hasPkceCallback = /[?&#](code|error|error_description|error_code)=/.test(callbackUrl);
+        if (!session?.user && hasPkceCallback) {
+          try {
+            const { data, error } = await withTimeout(supabase.auth.getSession(), 12000, 'getSession(PKCE)');
+            if (error) console.warn('[Auth] getSession callback error:', error.message);
+            if (data?.session?.user) {
+              session = {
+                access_token: data.session.access_token,
+                refresh_token: data.session.refresh_token,
+                user: data.session.user,
+              };
+            }
+          } catch (e: any) {
+            console.warn('[Auth] aguardar sessão do callback PKCE falhou:', e?.message);
+          }
+        }
         if (cancelled) return;
         if (import.meta.env.DEV) {
           console.log(`[Auth] getSession resolved in ${Date.now() - start}ms hasUser=${!!session?.user}`);
@@ -556,6 +632,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signInWithMagicLink = async (email: string, origem: string = 'organico'): Promise<string | null> => {
+    const emailNorm = (email || '').trim().toLowerCase();
     sessionStorage.setItem('cf_origem_cadastro', origem);
     sessionStorage.setItem('cf_pending_cadastro_marker', '1');
     // If the user was redirected here from a protected page, send the magic
@@ -573,7 +650,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // (A edge function welcome-with-magic-link usa admin.generateLink, que
     // gera link implicit-style — incompatível com o flowType pkce.)
     const { error } = await supabase.auth.signInWithOtp({
-      email,
+      email: emailNorm,
       options: {
         emailRedirectTo: SITE_URL + (SITE_URL.endsWith('/') ? '' : '/') + (redirectHash ? '#' + redirectHash : ''),
       },
@@ -612,16 +689,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .maybeSingle();
     if (dup) return 'Este nome de usuário já está em uso';
 
-    const { error } = await supabase
+    const nowIso = new Date().toISOString();
+    const { data: updatedRows, error } = await supabase
       .from('perfis')
       .update({
         apelido: cleanApelido,
         telefone: cleanPhone,
-        atualizado_em: new Date().toISOString(),
+        atualizado_em: nowIso,
       })
-      .eq('id', user.id);
+      .eq('id', user.id)
+      .select('id');
 
     if (error) return error.message;
+
+    if (!updatedRows || updatedRows.length === 0) {
+      // O perfil pode não existir (ex.: insert anterior falhou por rede/RLS).
+      // Cria o perfil mínimo em vez de fechar o onboarding sem linha em perfis.
+      const { error: insertError } = await supabase.from('perfis').insert({
+        id: user.id,
+        nome: user.name || (user.email ? user.email.split('@')[0] : 'Membro'),
+        email: (user.email || '').trim().toLowerCase(),
+        apelido: cleanApelido,
+        telefone: cleanPhone,
+        cargo: 'membro',
+        xp: 0,
+        nivel: 1,
+        cor_avatar: 'color-4',
+        cracha: '',
+        bio: '',
+        avatar_url: user.avatarUrl || '',
+        tech_stack: [],
+        origem_cadastro: 'organico',
+        criado_em: nowIso,
+        atualizado_em: nowIso,
+      });
+      if (insertError) return insertError.message;
+    }
+
+    // Consome o pending somente se pertencer a este e-mail.
+    try {
+      const rawPending = localStorage.getItem('cf_pending_cadastro');
+      if (rawPending) {
+        const parsedPending = JSON.parse(rawPending);
+        if ((parsedPending?.email || '').trim().toLowerCase() === (user.email || '').trim().toLowerCase()) {
+          localStorage.removeItem('cf_pending_cadastro');
+          sessionStorage.removeItem('cf_pending_cadastro_marker');
+        }
+      }
+    } catch { /* storage indisponível: não bloqueia */ }
 
     const wasGoogle = user?.avatarUrl?.includes('googleusercontent.com') || user?.avatarUrl?.includes('google');
     Analytics.onboardingComplete(wasGoogle ? 'google' : 'magic_link');
@@ -639,6 +754,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await supabase.auth.signOut();
     } catch {}
+    try { sessionStorage.removeItem('cf_auth_redirect'); } catch {}
+    try { localStorage.removeItem('cf_auth_redirect'); } catch {}
     Analytics.logout();
     setUser(null);
     setCargo(null);

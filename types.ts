@@ -129,6 +129,18 @@ export interface Comentario {
   mentions?: Mencao[]
 }
 
+export interface DownloadPrompt {
+  id: string
+  titulo: string
+  conteudo: string
+}
+
+export interface DownloadLink {
+  id: string
+  titulo: string
+  url: string
+}
+
 export interface Download {
   id: string
   titulo: string
@@ -138,6 +150,12 @@ export interface Download {
   deliverable_url: string
   ordem: number
   criado_em: string
+  /** Identificador da página pública: /#/materiais/<slug> */
+  slug: string
+  /** Prompts em texto puro, exibidos/copiáveis na página do material */
+  prompts: DownloadPrompt[]
+  /** Links extras (ferramentas/recursos) da página do material */
+  links: DownloadLink[]
 }
 
 export interface AcessoCurso {
