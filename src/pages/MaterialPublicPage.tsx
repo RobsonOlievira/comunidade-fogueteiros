@@ -1,16 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DatabaseService, slugifyMaterialTitle } from '@/src/services/database';
 import { useAuth } from '@/src/context/AuthContext';
 import { Analytics } from '@/src/services/analytics';
 import {
   Download, ExternalLink, Play, FileDown, Rocket, ArrowLeft, ArrowRight,
   Copy, Check, Terminal, Link2, Loader2, AlertCircle, User as UserIcon,
-  Mail, CheckCircle2, X, LogIn, UserPlus, FileText,
+  Mail, CheckCircle2, X, LogIn, UserPlus, FileText, Pencil,
 } from 'lucide-react';
 import type { Download as DownloadType, DownloadPrompt } from '@/types';
 import PublicFooter from '@/src/components/PublicFooter';
+import { useModalBehavior } from '@/src/hooks/useModalBehavior';
+import MaterialEditModal from '@/src/components/MaterialEditModal';
 
 function getYouTubeId(url: string): string | null {
   if (!url) return null;
@@ -72,77 +74,6 @@ const saveAuthRedirect = (path: string) => {
   try { sessionStorage.setItem('cf_auth_redirect', path); } catch { /* storage indisponível */ }
   try { localStorage.removeItem('cf_auth_redirect'); } catch { /* storage indisponível */ }
 };
-
-/**
- * Acessibilidade de modal: torna o app de fundo inerte, prende o foco no
- * diálogo (Tab/Shift+Tab), fecha com Esc e devolve o foco ao gatilho.
- * O modal deve ser renderizado em portal no document.body (fora do #root).
- */
-function useModalBehavior(
-  dialogRef: React.RefObject<HTMLDivElement>,
-  initialFocusRef: React.RefObject<HTMLElement>,
-  onClose: () => void,
-) {
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    const root = document.getElementById('root');
-    const previousActive = document.activeElement as HTMLElement | null;
-    if (root) {
-      root.setAttribute('inert', '');
-      root.setAttribute('aria-hidden', 'true');
-    }
-    const focusTimer = window.setTimeout(() => initialFocusRef.current?.focus(), 0);
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-      if (e.key !== 'Tab') return;
-      const dialog = dialogRef.current;
-      if (!dialog) return;
-      const focusables = Array.from(
-        dialog.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter(el => el.offsetParent !== null || el === document.activeElement);
-
-      if (focusables.length === 0) {
-        e.preventDefault();
-        dialog.focus();
-        return;
-      }
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (!dialog.contains(document.activeElement)) {
-        e.preventDefault();
-        first.focus();
-      } else if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.clearTimeout(focusTimer);
-      document.removeEventListener('keydown', onKeyDown);
-      if (root) {
-        root.removeAttribute('inert');
-        root.removeAttribute('aria-hidden');
-      }
-      if (previousActive && previousActive !== document.body && document.contains(previousActive)) {
-        try { previousActive.focus({ preventScroll: true }); } catch { /* noop */ }
-      }
-    };
-  }, [dialogRef, initialFocusRef]);
-}
 
 /* ============================================================
    Lista de recursos do material (painel lateral e modal)
@@ -728,8 +659,10 @@ function InlineSignup({ materialPath }: { materialPath: string }) {
    ============================================================ */
 export default function MaterialPublicPage() {
   const { slug } = useParams<{ slug: string }>();
-  const { user, loading: authLoading } = useAuth();
+  const navigate = useNavigate();
+  const { user, loading: authLoading, cargo, cargoLoaded } = useAuth();
   const [material, setMaterial] = useState<DownloadType | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -748,6 +681,7 @@ export default function MaterialPublicPage() {
     setPlaying(false);
     setActivePrompt(null);
     setShowAllMaterials(false);
+    setEditOpen(false);
 
     DatabaseService.getDownloadBySlug(normalizedSlug)
       .then(result => {
@@ -798,6 +732,23 @@ export default function MaterialPublicPage() {
 
   const closeActivePrompt = useCallback(() => setActivePrompt(null), []);
   const closeAllMaterials = useCallback(() => setShowAllMaterials(false), []);
+  const closeEditModal = useCallback(() => setEditOpen(false), []);
+  const isAdmin = !!user && cargoLoaded && (cargo === 'admin' || cargo === 'mod');
+
+  const handleMaterialSaved = async (newSlug: string) => {
+    setEditOpen(false);
+    setPlaying(false);
+    const result = await DatabaseService.getDownloadBySlug(newSlug);
+    if (result.status === 'found') {
+      setMaterial(result.data);
+      if (result.data.slug !== normalizedSlug) {
+        navigate(`/materiais/${encodeURIComponent(result.data.slug)}`, { replace: true });
+      }
+    } else {
+      // Se a releitura falhar, recarrega a página pelo slug atual.
+      setReloadKey(k => k + 1);
+    }
+  };
 
   const scrollToSignup = () => {
     const target = document.getElementById('criar-conta');
@@ -916,13 +867,25 @@ export default function MaterialPublicPage() {
       </header>
 
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-20">
-        <nav aria-label="Navegação" className="flex items-center gap-2 text-xs text-gray-400 mb-4">
-          <Link to="/materiais" className="inline-flex items-center gap-1 hover:text-white transition-colors">
-            <ArrowLeft className="w-3.5 h-3.5" /> Biblioteca
-          </Link>
-          <span className="text-gray-600" aria-hidden="true">/</span>
-          <span className="text-gray-500">Material</span>
-        </nav>
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <nav aria-label="Navegação" className="flex items-center gap-2 text-xs text-gray-400">
+            <Link to="/materiais" className="inline-flex items-center gap-1 hover:text-white transition-colors">
+              <ArrowLeft className="w-3.5 h-3.5" /> Biblioteca
+            </Link>
+            <span className="text-gray-600" aria-hidden="true">/</span>
+            <span className="text-gray-500">Material</span>
+          </nav>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setEditOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-accent-lilac/40 bg-accent-lilac/10 text-accent-lilac text-xs font-semibold hover:bg-accent-lilac/20 transition-colors shrink-0"
+              aria-label="Editar material"
+            >
+              <Pencil className="w-3.5 h-3.5" /> Editar
+            </button>
+          )}
+        </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
           <div className="min-w-0">
@@ -1032,6 +995,14 @@ export default function MaterialPublicPage() {
           material={material}
           onClose={closeAllMaterials}
           onOpenPrompt={setActivePrompt}
+        />
+      )}
+
+      {editOpen && isAdmin && (
+        <MaterialEditModal
+          material={material}
+          onClose={closeEditModal}
+          onSaved={handleMaterialSaved}
         />
       )}
     </div>
